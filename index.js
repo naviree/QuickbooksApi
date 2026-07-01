@@ -1,3 +1,10 @@
+// Node 25 compatibility patch for buffer-equal-constant-time
+const buffer = require("buffer");
+if (!buffer.SlowBuffer) {
+	buffer.SlowBuffer = class SlowBuffer {};
+	buffer.SlowBuffer.prototype = { equal: function() {} };
+}
+
 require("dotenv").config();
 const QuickBooks = require("node-quickbooks");
 const { fetchToken } = require("./server.js");
@@ -38,8 +45,7 @@ function queryCustomers() {
 	return new Promise((resolve, reject) => {
 		qbo.findCustomers(
 			{
-				desc: "MetaData.LastUpdatedTime",
-				limit: 1,
+				fetchAll: true,
 			},
 			async function (e, response) {
 				if (e) {
@@ -183,12 +189,12 @@ function queryInvoices() {
 
 						for (const i of invoicesRes) {
 							let invoice = {
-								TransactionID: parseInt(i.Id),
+								TransactionID: i.Id,
 								QBTimeCreated: i.MetaData.CreateTime || null,
 								QBTimeModified:
 									i.MetaData.LastUpdatedTime || null,
 								QBCustomerID:
-									parseInt(i.CustomerRef?.value) || null,
+									i.CustomerRef?.value || null,
 								QBTransactionDate: i.TxnDate || null,
 								QBDueDate: i.DueDate || null,
 								InvoiceTerms: i.SalesTermRef?.Name || null,
@@ -198,10 +204,6 @@ function queryInvoices() {
 								WorkOrder:
 									i.CustomField?.find(
 										(field) => field.Name === "Work Order"
-									)?.StringValue || null,
-								ReceiptNo:
-									i.CustomField?.find(
-										(field) => field.Name === "Receipt No"
 									)?.StringValue || null,
 							};
 							await DB.dbService.processInvoice(invoice);
@@ -244,19 +246,23 @@ async function main() {
 		const paymentStatus = await queryPayments();
 		console.log("Payment query status:", paymentStatus);
 
+		let logMessage = "Sync completed successfully.";
 		if (customerStatus && invoiceStatus && paymentStatus) {
 			console.log("Successfully processed all data to database");
-			const succesfullyAdded = await DB.dbService.allDataAdded();
-			if (succesfullyAdded) {
-				console.log("Successfully added to DB");
-			} else {
-				console.log("Nothing added to DB");
-			}
 		} else {
-			console.log("Failed to process some data:");
-			if (!customerStatus) console.log("- Customer processing failed");
-			if (!invoiceStatus) console.log("- Invoice processing failed");
-			if (!paymentStatus) console.log("- Payment processing failed");
+			let failed = [];
+			if (!customerStatus) failed.push("Customers");
+			if (!invoiceStatus) failed.push("Invoices");
+			if (!paymentStatus) failed.push("Payments");
+			logMessage = `Sync partially failed. Issues with: ${failed.join(", ")}`;
+			console.log(logMessage);
+		}
+
+		const succesfullyAdded = await DB.dbService.allDataAdded(logMessage);
+		if (succesfullyAdded) {
+			console.log("Successfully added sync log to DB");
+		} else {
+			console.log("Failed to add sync log to DB");
 		}
 
 		console.log("Done");

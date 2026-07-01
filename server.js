@@ -1,7 +1,15 @@
+// Node 25 compatibility patch for buffer-equal-constant-time
+const buffer = require("buffer");
+if (!buffer.SlowBuffer) {
+	buffer.SlowBuffer = class SlowBuffer {};
+	buffer.SlowBuffer.prototype = { equal: function() {} };
+}
+
 const express = require("express");
 
 const app = express();
 const path = require("path");
+const fs = require("fs");
 const OAuthClient = require("intuit-oauth");
 const bodyParser = require("body-parser");
 const dotenv = require("dotenv");
@@ -22,6 +30,44 @@ let oauthClient = null;
 
 dotenv.config();
 
+function updateEnvFile(key, value) {
+	try {
+		const envPath = path.join(__dirname, ".env");
+		if (!fs.existsSync(envPath)) return;
+		let content = fs.readFileSync(envPath, "utf8");
+		const regex = new RegExp(`^${key}=.*$`, "m");
+		if (regex.test(content)) {
+			content = content.replace(regex, `${key}=${value}`);
+		} else {
+			content += `\n${key}=${value}`;
+		}
+		fs.writeFileSync(envPath, content, "utf8");
+		console.log(`📝 Updated ${key} in .env file.`);
+	} catch (err) {
+		console.error("Error updating .env file:", err);
+	}
+}
+
+if (process.env.QB_CLIENT_ID && process.env.QB_CLIENT_SECRET && process.env.QB_REFRESH_TOKEN) {
+	oauthClient = new OAuthClient({
+		clientId: process.env.QB_CLIENT_ID,
+		clientSecret: process.env.QB_CLIENT_SECRET,
+		environment: process.env.QB_ENVIRONMENT || "sandbox",
+		redirectUri: process.env.QB_REDIRECT_URI || "http://localhost:3000/callback",
+	});
+
+	oauthClient.setToken({
+		token_type: "bearer",
+		refresh_token: process.env.QB_REFRESH_TOKEN,
+		access_token: "dummy",
+		expires_in: 3600,
+		x_refresh_token_expires_in: 15552000,
+	});
+
+	oauth2_token_json = JSON.stringify(oauthClient.token, null, 2);
+	console.log("🔑 Initialized OAuth client with refresh token from .env");
+}
+
 const PORT = 3000;
 // Starts the serve but only once.
 if (require.main === module) {
@@ -35,11 +81,16 @@ app.get("/", (req, res) => {
 });
 
 app.get("/authUri", urlencodedParser, function (req, res) {
+	const cId = req.query.json.clientId || process.env.QB_CLIENT_ID;
+	const cSecret = req.query.json.clientSecret || process.env.QB_CLIENT_SECRET;
+	const env = req.query.json.environment || process.env.QB_ENVIRONMENT || "sandbox";
+	const rUri = req.query.json.redirectUri || process.env.QB_REDIRECT_URI || "http://localhost:3000/callback";
+
 	oauthClient = new OAuthClient({
-		clientId: req.query.json.clientId,
-		clientSecret: req.query.json.clientSecret,
-		environment: req.query.json.environment,
-		redirectUri: req.query.json.redirectUri,
+		clientId: cId,
+		clientSecret: cSecret,
+		environment: env,
+		redirectUri: rUri,
 	});
 
 	const authUri = oauthClient.authorizeUri({
@@ -60,6 +111,9 @@ app.get("/callback", function (req, res) {
 		.createToken(req.url)
 		.then(function (authResponse) {
 			oauth2_token_json = JSON.stringify(authResponse.json, null, 2);
+			if (authResponse.json && authResponse.json.refresh_token) {
+				updateEnvFile("QB_REFRESH_TOKEN", authResponse.json.refresh_token);
+			}
 		})
 		.catch(function (e) {
 			console.error(e);
@@ -73,6 +127,9 @@ app.get("/retrieveToken", function (req, res) {
 });
 
 app.get("/refreshAccessToken", function (req, res) {
+	if (!oauthClient) {
+		return res.status(400).send("OAuth client is not initialized. Please authorize first.");
+	}
 	oauthClient
 		.refresh()
 		.then(function (authResponse) {
@@ -80,10 +137,14 @@ app.get("/refreshAccessToken", function (req, res) {
 				`\n The Refresh Token is  ${JSON.stringify(authResponse.json)}`
 			);
 			oauth2_token_json = JSON.stringify(authResponse.json, null, 2);
+			if (authResponse.json && authResponse.json.refresh_token) {
+				updateEnvFile("QB_REFRESH_TOKEN", authResponse.json.refresh_token);
+			}
 			res.send(oauth2_token_json);
 		})
 		.catch(function (e) {
 			console.error(e);
+			res.status(500).send(e.message || "Failed to refresh token");
 		});
 });
 
