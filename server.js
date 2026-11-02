@@ -1,8 +1,8 @@
 // Node 25 compatibility patch for buffer-equal-constant-time
 const buffer = require("buffer");
 if (!buffer.SlowBuffer) {
-	buffer.SlowBuffer = class SlowBuffer {};
-	buffer.SlowBuffer.prototype = { equal: function() {} };
+	buffer.SlowBuffer = class SlowBuffer { };
+	buffer.SlowBuffer.prototype = { equal: function () { } };
 }
 
 const express = require("express");
@@ -42,7 +42,7 @@ function updateEnvFile(key, value) {
 			content += `\n${key}=${value}`;
 		}
 		fs.writeFileSync(envPath, content, "utf8");
-		console.log(`📝 Updated ${key} in .env file.`);
+		console.log(`Updated ${key} in .env file.`);
 	} catch (err) {
 		console.error("Error updating .env file:", err);
 	}
@@ -72,7 +72,7 @@ const PORT = 3000;
 // Starts the serve but only once.
 if (require.main === module) {
 	const server = app.listen(PORT, () => {
-		console.log(`💻 Server listening on port ${server.address().port}`);
+		console.log(`Server listening on port ${server.address().port}`);
 	});
 }
 

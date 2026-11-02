@@ -158,3 +158,6 @@ connectDB();
 module.exports = {
 	dbService,
 };
+
+// check to make sure that data already inserted or updated 
+// 
