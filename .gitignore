@@ -31,3 +31,8 @@ build/
 .idea/dataSources.xml
 .idea/dataSources.xml
 sqlQueries/sqlqueries
+
+.qb-tokens.json
+.qb-tokens.json.*.tmp
+.env.*
+!.env.example
