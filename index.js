@@ -19,6 +19,14 @@ async function sync({ client = new QuickBooksClient(), db = DB, pageSize = 1000 
         if (rows.length < pageSize) break;
       }
     }
+    if (typeof db.dbService.refreshInvoicePaidStatus === 'function') {
+      const refreshed = await db.dbService.refreshInvoicePaidStatus();
+      if (refreshed !== true) throw new Error('Could not refresh invoice paid status');
+    }
+    if (typeof db.dbService.refreshPaymentRelatedInvoiceData === 'function') {
+      const refreshed = await db.dbService.refreshPaymentRelatedInvoiceData();
+      if (refreshed !== true) throw new Error('Could not refresh payment related invoice data');
+    }
     const logged = await db.dbService.allDataAdded(`Sync completed successfully. ${JSON.stringify(counts)}`);
     if (logged !== true) throw new Error('Could not write sync completion log');
     return counts;

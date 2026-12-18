@@ -29,11 +29,13 @@ function mapEntity(entity, source) {
     };
     if (entity === 'Invoice') Object.assign(fields, {
       QBDueDate: source.DueDate, InvoiceTerms: source.SalesTermRef?.name,
-      InvoiceNumber: source.DocNumber, InvoiceTotal: source.TotalAmt,
+      // QuickBooks can omit DocNumber when custom transaction numbering is disabled.
+      InvoiceNumber: source.DocNumber ?? source.Id, InvoiceTotal: source.TotalAmt,
       InvoiceBalance: source.Balance, Description: source.CustomerMemo?.value,
       WorkOrder: source.CustomField?.find(field => field.Name === 'Work Order')?.StringValue,
       IsPaid: source.Balance == null ? null : Number(source.Balance) === 0,
-      CreateDate: source.MetaData?.CreateTime, LastModifyDate: source.MetaData?.LastUpdatedTime,
+      CreateDate: source.MetaData?.CreateTime,
+      LastModifyDate: source.MetaData?.LastUpdatedTime ?? source.MetaData?.CreateTime,
     });
     else {
       const links = (source.Line ?? []).flatMap((line, lineIndex) =>

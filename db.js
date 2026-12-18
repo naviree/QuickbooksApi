@@ -39,4 +39,45 @@ dbService.allDataAdded = async message => {
     'INSERT INTO dbo.JNGrease_QuickBooksSyncLog (LastUpdateDate, LogMessage) VALUES (SYSUTCDATETIME(), @message)');
   return true;
 };
+dbService.refreshInvoicePaidStatus = async () => {
+  const pool = await getPool();
+  await pool.request().query(`
+    UPDATE invoice
+    SET IsPaid = CASE
+      WHEN COALESCE(invoice.InvoiceBalance,
+        invoice.InvoiceTotal - COALESCE(payments.AppliedAmount, 0)) <= 0 THEN 1
+      ELSE 0
+    END
+    FROM dbo.JNGrease_QuickBooksInvoices AS invoice
+    OUTER APPLY (
+      SELECT SUM(COALESCE(payment.RelatedAmount, payment.PaymentTotal)) AS AppliedAmount
+      FROM dbo.JNGrease_QuickBooksPayments AS payment
+      WHERE payment.RelatedTransactionID = invoice.TransactionId
+        AND payment.RelatedTransactionType = 'Invoice'
+    ) AS payments
+    WHERE invoice.IsPaid IS NULL;
+  `);
+  return true;
+};
+dbService.refreshPaymentRelatedInvoiceData = async () => {
+  const pool = await getPool();
+  await pool.request().query(`
+    UPDATE payment
+    SET
+      RelatedTransactionDate = COALESCE(invoice.QBTransactionDate, payment.RelatedTransactionDate),
+      RelatedBalance = COALESCE(invoice.InvoiceBalance,
+        invoice.InvoiceTotal - COALESCE(payments.AppliedAmount, 0), payment.RelatedBalance)
+    FROM dbo.JNGrease_QuickBooksPayments AS payment
+    INNER JOIN dbo.JNGrease_QuickBooksInvoices AS invoice
+      ON invoice.TransactionId = payment.RelatedTransactionID
+    OUTER APPLY (
+      SELECT SUM(COALESCE(applied.RelatedAmount, applied.PaymentTotal)) AS AppliedAmount
+      FROM dbo.JNGrease_QuickBooksPayments AS applied
+      WHERE applied.RelatedTransactionID = invoice.TransactionId
+        AND applied.RelatedTransactionType = 'Invoice'
+    ) AS payments
+    WHERE payment.RelatedTransactionType = 'Invoice';
+  `);
+  return true;
+};
 module.exports = { getPool, connectDB: getPool, closeDB, dbService };
